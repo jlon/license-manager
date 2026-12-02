@@ -338,6 +338,18 @@ func (s *authorizationCodeService) UpdateAuthorizationCode(ctx context.Context, 
 		// 规范化到本地时区的 00:00:00 / 23:59:59
 		startDate := time.Date(startParsed.Year(), startParsed.Month(), startParsed.Day(), 0, 0, 0, 0, time.Local)
 		endDate := time.Date(endParsed.Year(), endParsed.Month(), endParsed.Day(), 23, 59, 59, 0, time.Local)
+		// 已生效的授权码不得把起始日改到未来，也不得把结束日改到过去。
+		// 客户端会校验授权的 start_date，未来起始日被判为 "signed license is not yet valid" 而整次拒绝，
+		// 续期因此永远下发不到已激活设备（表现为门户显示一年、设备仍显示旧到期日）。
+		now := time.Now()
+		if !existingAuthCode.StartDate.After(now) {
+			if startDate.After(now) {
+				startDate = existingAuthCode.StartDate
+			}
+			if !endDate.After(now) {
+				return nil, i18n.NewI18nError("900001", lang)
+			}
+		}
 		existingAuthCode.StartDate = startDate
 		existingAuthCode.EndDate = endDate
 	} else if req.ValidityDays != nil {
