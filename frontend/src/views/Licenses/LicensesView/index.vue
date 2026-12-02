@@ -56,10 +56,23 @@
             <el-radio value="permanent">{{ t('pages.licenses.detail.dialogs.permanent') }}</el-radio>
           </el-radio-group>
         </el-form-item>
-        <el-form-item v-if="validityForm.type === 'limited'" :label="t('pages.licenses.detail.dialogs.dateRange')">
+        <el-form-item v-if="validityForm.type === 'limited'" :label="t('pages.licenses.detail.dialogs.startDate')">
+          <span v-if="validityStartLocked" class="validity-fixed">
+            {{ validityForm.startDate }}
+            <small>{{ t('pages.licenses.detail.dialogs.startDateLocked') }}</small>
+          </span>
           <el-date-picker
-            v-model="validityForm.range"
-            type="daterange"
+            v-else
+            v-model="validityForm.startDate"
+            type="date"
+            value-format="YYYY-MM-DD"
+            format="YYYY-MM-DD"
+          />
+        </el-form-item>
+        <el-form-item v-if="validityForm.type === 'limited'" :label="t('pages.licenses.detail.dialogs.endDate')">
+          <el-date-picker
+            v-model="validityForm.endDate"
+            type="date"
             value-format="YYYY-MM-DD"
             format="YYYY-MM-DD"
             :disabled-date="disablePastDate"
@@ -125,7 +138,7 @@
 </template>
 
 <script setup lang="ts">
-import { onMounted, reactive, ref } from 'vue'
+import { computed, onMounted, reactive, ref } from 'vue'
 import { ElMessage } from 'element-plus'
 import { useI18n } from 'vue-i18n'
 import { useRoute, useRouter } from 'vue-router'
@@ -144,6 +157,7 @@ import BasicInfo from './components/BasicInfo.vue'
 import ChangeHistory from './components/ChangeHistory.vue'
 import LicenseInfo from './components/LicenseInfo.vue'
 import SubpageHeader from '@/components/common/SubpageHeader.vue'
+import { isStartLocked, resolveValidityWindow, validityDays, PERMANENT_DAYS } from '../validityWindow'
 
 type JsonData = Record<string, unknown>
 
@@ -161,9 +175,12 @@ const validityDialogVisible = ref(false)
 const validitySubmitting = ref(false)
 const validityForm = reactive<{
   type: 'limited' | 'permanent'
-  range: [string, string] | null
+  startDate: string
+  endDate: string
   reason: string
-}>({ type: 'limited', range: null, reason: '' })
+}>({ type: 'limited', startDate: '', endDate: '', reason: '' })
+// 授权码一旦生效，起始日就固定：把它改到未来会让客户端判为「尚未生效」并整份拒收。
+const validityStartLocked = computed(() => isStartLocked(toDateOnly(licenseData.value?.start_date), new Date()))
 
 const updateDialogVisible = ref(false)
 const updateSubmitting = ref(false)
@@ -215,30 +232,13 @@ const toDateOnly = (value?: string) => value?.slice(0, 10) || ''
 const openValidityDialog = () => {
   const start = toDateOnly(licenseData.value?.start_date)
   const end = toDateOnly(licenseData.value?.end_date)
-  if (start && end) {
-    const days = Math.ceil((new Date(`${end}T00:00:00`).getTime() - new Date(`${start}T00:00:00`).getTime()) / 86400000)
-    validityForm.type = days >= 365000 ? 'permanent' : 'limited'
-    validityForm.range = validityForm.type === 'limited' ? [start, end] : null
-  } else {
-    validityForm.type = 'limited'
-    validityForm.range = null
-  }
+  validityForm.startDate = start
+  validityForm.endDate = end
+  validityForm.type = start && end && validityDays(start, end) >= PERMANENT_DAYS ? 'permanent' : 'limited'
   validityForm.reason = ''
   validityDialogVisible.value = true
 }
 
-const permanentRange = (): [string, string] => {
-  const start = new Date()
-  const end = new Date(start)
-  end.setDate(end.getDate() + 365000 - 1)
-  const format = (date: Date) => {
-    const year = date.getFullYear()
-    const month = String(date.getMonth() + 1).padStart(2, '0')
-    const day = String(date.getDate()).padStart(2, '0')
-    return `${year}-${month}-${day}`
-  }
-  return [format(start), format(end)]
-}
 
 const submitValidityChange = async () => {
   if (!licenseData.value?.id) return
@@ -246,17 +246,29 @@ const submitValidityChange = async () => {
     ElMessage.warning(t('pages.licenses.detail.messages.changeValidityReasonRequired'))
     return
   }
-  const range = validityForm.type === 'permanent' ? permanentRange() : validityForm.range
-  if (!range?.[0] || !range?.[1]) {
-    ElMessage.warning(t('pages.licenses.form.validation.dateRangeRequired'))
+  const window = resolveValidityWindow({
+    existingStart: toDateOnly(licenseData.value.start_date),
+    startDate: validityForm.startDate,
+    endDate: validityForm.endDate,
+    permanent: validityForm.type === 'permanent',
+    today: new Date()
+  })
+  if (!window.ok) {
+    ElMessage.warning(
+      t(
+        window.reason === 'missing'
+          ? 'pages.licenses.form.validation.dateRangeRequired'
+          : 'pages.licenses.form.validation.endDateAfterStart'
+      )
+    )
     return
   }
 
   validitySubmitting.value = true
   try {
     await updateLicense(licenseData.value.id, {
-      start_date: range[0],
-      end_date: range[1],
+      start_date: window.start,
+      end_date: window.end,
       change_type: 'renewal',
       reason: validityForm.reason.trim()
     })
@@ -444,6 +456,19 @@ onMounted(loadLicense)
 .dialog-grid :deep(.el-input-number),
 .detail-page :deep(.el-date-editor) {
   width: 100%;
+}
+
+/* 已生效的授权码起始日固定，只读展示，避免被误改到未来。 */
+.validity-fixed {
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  line-height: 1.6;
+
+  small {
+    color: var(--el-text-color-secondary);
+    font-size: 12px;
+  }
 }
 
 @media (max-width: 900px) {

@@ -588,7 +588,9 @@
           "validityType": "期限类型",
           "limited": "有限",
           "permanent": "永久",
-          "dateRange": "起止时间",
+          "startDate": "开始日期",
+          "endDate": "结束日期",
+          "startDateLocked": "授权已生效，开始日期不可修改",
           "reason": "变更原因",
           "reasonPlaceholder": "请输入变更原因（最多500字符）"
         },

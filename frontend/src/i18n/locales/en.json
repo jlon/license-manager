@@ -588,7 +588,9 @@
           "validityType": "Validity Type",
           "limited": "Limited",
           "permanent": "Permanent",
-          "dateRange": "Date Range",
+          "startDate": "Start Date",
+          "endDate": "End Date",
+          "startDateLocked": "Already in effect, so the start date is fixed",
           "reason": "Change Reason",
           "reasonPlaceholder": "Please enter change reason (max 500 chars)"
         },

@@ -588,7 +588,9 @@
           "validityType": "期限タイプ",
           "limited": "限定",
           "permanent": "永久",
-          "dateRange": "期間",
+          "startDate": "開始日",
+          "endDate": "終了日",
+          "startDateLocked": "すでに有効なため開始日は変更できません",
           "reason": "変更理由",
           "reasonPlaceholder": "変更理由を入力してください（最大500文字）"
         },
